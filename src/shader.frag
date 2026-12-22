@@ -14,7 +14,8 @@
 //   1. White balance      (linear — channel gains only make sense here)
 //   2. Exposure           (linear — light is additive in linear)
 //   3. Highlights/Shadows (linear — tonal compression on scene light)
-//   4. sRGB OETF          (linear -> display-referred)
+//   4. sRGB OETF or film  (linear -> display-referred; a film LUT sees the
+//                          full scene range and does its own highlight rolloff)
 //   5. Tone-curve LUTs    (display — curves are drawn in display space)
 //   6. Color mixer        (display — per-band HSL, split by tone zone)
 //   7. Saturation         (display — luma/chroma split)
@@ -23,12 +24,15 @@
 //   9. Out (+ debug overlays)
 // ============================================================================
 precision highp float;
+precision highp sampler3D;
 
 in vec2 v_uv;
 out vec4 outColor;
 
 uniform sampler2D u_image;    // linear RGBA16F source
 uniform sampler2D u_curveLut; // 256x4 R16F: RGB master, red, green, blue
+uniform sampler3D u_filmLut;  // film look: V-Log/V-Gamut in, display sRGB out
+uniform float u_filmAmount;   // 0..1, 0 = no film simulation
 
 // --- edit uniforms (normalized; mapping from slider units happens in gl.ts) -
 uniform float u_temperature;  // -1..+1, + = warmer (relative to camera WB)
@@ -271,6 +275,28 @@ vec3 applyColorGrade(vec3 c) {
     return clamp(c, 0.0, 1.0);
 }
 
+// ----------------------------------------------------------------------------
+// Film simulation. The LUTs in public/film-luts take V-Log encoded V-Gamut, a
+// log signal, so highlights far above 1.0 still land inside the cube.
+// ----------------------------------------------------------------------------
+const mat3 SRGB_TO_VGAMUT = mat3( // column-major
+    0.585229, 0.078526, 0.022766,
+    0.322656, 0.819663, 0.114222,
+    0.092196, 0.101782, 0.862959
+);
+
+vec3 applyFilm(vec3 lin) {
+    vec3 v = max(SRGB_TO_VGAMUT * lin, 0.0);
+    vec3 vlog = mix(
+        0.241514 * log(v + 0.00873) / log(10.0) + 0.598206,
+        5.6 * v + 0.125,
+        lessThan(v, vec3(0.01))
+    );
+    // Sample at texel centers: 0 and 1 are the first and last LUT entries.
+    float size = float(textureSize(u_filmLut, 0).x);
+    return texture(u_filmLut, (clamp(vlog, 0.0, 1.0) * (size - 1.0) + 0.5) / size).rgb;
+}
+
 void main() {
     // Scene-referred linear RGB. May exceed 1.0: the decoder preserves the
     // sensor's highlight headroom above the nominal white point, so negative
@@ -332,7 +358,10 @@ void main() {
     // ------------------------------------------------------------------ 4 ---
     // LINEAR -> DISPLAY: the sRGB opto-electronic transfer function.
     // Everything after this point is display-referred ("what you see").
+    // A film simulation replaces that plain encode with the film's own response.
+    vec3 sceneLinear = c;
     c = linearToSrgb(clamp(c, 0.0, 1.0));
+    if (u_filmAmount > 0.0) c = mix(c, applyFilm(sceneLinear), u_filmAmount);
 
     // ------------------------------------------------------------------ 5 ---
     // TONE CURVES — apply the RGB master first, then each channel's curve.

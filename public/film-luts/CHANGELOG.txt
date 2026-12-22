@@ -1,0 +1,15 @@
+Film LUTs in this folder
+
+Derived from spektrafilm by Andrea Volpato
+https://github.com/andreavolpato/spektrafilm (version 0.3.4, commit 3bb2c2d)
+Licensed CC BY-SA 4.0 - see SPEKTRAFILM_LICENSE.txt
+
+2026-12-22, modified for portraw (https://github.com/rbreve/portraw):
+- Baked with the spektrafilm LUT creator: one combined 33x33x33 LUT per film,
+  Panasonic V-Log / V-Gamut in, sRGB out. Grain, halation and other spatial
+  effects are not part of a LUT, so they are not included.
+- Negative films are printed on the paper named by their own profile
+  (Kodak Portra Endura, Fujifilm Crystal Archive Type II or Kodak 2383).
+- Slide films are scanned directly (scan_film = true), with no print step.
+- Stored as raw .bin instead of .cube: little-endian uint16 RGB triplets,
+  0..65535 = 0..1, red index fastest, then green, then blue.

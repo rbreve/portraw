@@ -11,6 +11,7 @@ import { ColorGradePanel } from './colorGrade';
 import { ColorMixerPanel } from './colorMixer';
 import { CropOverlay } from './crop';
 import { ExportPanel } from './exportPanel';
+import { FilmPanel, loadFilmLut } from './film';
 import { FolderPanel } from './folderPanel';
 import { PresetPanel } from './presetPanel';
 import { PresetStore } from './preset';
@@ -153,6 +154,7 @@ function resetControlsForNewFile(): void {
   if (pendingCachedEdits) applySidecarSettings(editState, pendingCachedEdits);
   cropOverlay.syncFromState();
   for (const [key, slider] of developSliders) slider.setValue(editState[key]);
+  syncFilm();
   colorMixerPanel.syncFromState();
   colorGradePanel.syncFromState();
   if (pendingCachedEdits) curveEditor.setToneCurves(editState.toneCurves);
@@ -276,6 +278,40 @@ document.querySelector('#sliders')!.append(
   }),
 );
 
+// --- film simulation -------------------------------------------------------------
+// LUTs load on demand. The renderer ignores the film until its LUT is uploaded.
+
+/** Load the current film's LUT into the renderer. Rejects if it can't be loaded. */
+async function ensureFilmLut(): Promise<void> {
+  const film = editState.film;
+  if (!film) return;
+  const lut = await loadFilmLut(film);
+  if (editState.film === film) renderer.setFilmLut(film, lut); // else: switched away while loading
+}
+
+function updateFilm(): void {
+  render(); // show "None" (or the unfiltered photo) right away
+  ensureFilmLut().then(
+    () => {
+      render();
+      if (activeTab === 'export') refreshExportPreview();
+    },
+    (error) => {
+      statusLine.textContent = `Film failed: ${error instanceof Error ? error.message : error}`;
+    },
+  );
+}
+
+const filmPanel = new FilmPanel(editState, { onFilmChange: updateFilm, onStrengthChange: render });
+document.querySelector('#film-panel')!.append(filmPanel.element);
+if (editState.film) updateFilm(); // restored from the last session
+
+/** Push a film set by a preset, paste, reset or cached edits into the panel and renderer. */
+function syncFilm(): void {
+  filmPanel.syncFromState();
+  updateFilm();
+}
+
 // --- crop ----------------------------------------------------------------------
 // Arranging always shows the full image (see setCropPreviewActive) so the
 // overlay's coordinate space matches what's on screen regardless of any
@@ -332,7 +368,8 @@ const presetPanel = new PresetPanel(new PresetStore(), {
   onApply: (preset) => {
     applyPresetSettings(editState, preset.settings);
     for (const [key, slider] of developSliders) slider.setValue(editState[key]);
-    colorMixerPanel.syncFromState();
+    syncFilm();
+  colorMixerPanel.syncFromState();
     colorGradePanel.syncFromState();
     curveEditor.setToneCurves(editState.toneCurves);
     render();
@@ -374,13 +411,14 @@ document.querySelector('#debug-panel')!.append(
 );
 
 // --- reset edits ---------------------------------------------------------------
-// Clears develop sliders, color mixer, color grading, and all tone curves back to
+// Clears develop sliders, film simulation, color mixer, color grading, and all tone curves back to
 // defaults — mirrors what applying a preset would touch, so crop and debug
 // toggles (outside that set) are left alone.
 
 function resetEdits(): void {
   resetDevelopSettings(editState);
   for (const [key, slider] of developSliders) slider.setValue(editState[key]);
+  syncFilm();
   colorMixerPanel.syncFromState();
   colorGradePanel.syncFromState();
   curveEditor.setToneCurves(editState.toneCurves);
@@ -419,7 +457,8 @@ document.querySelector<HTMLButtonElement>('#paste-settings')!.addEventListener('
       applySidecarSettings(editState, settings);
       cropOverlay.syncFromState();
       for (const [key, slider] of developSliders) slider.setValue(editState[key]);
-      colorMixerPanel.syncFromState();
+      syncFilm();
+  colorMixerPanel.syncFromState();
       colorGradePanel.syncFromState();
       curveEditor.setToneCurves(editState.toneCurves);
       render();
@@ -447,6 +486,7 @@ for (const { id, mime, quality, ext } of exportButtons) {
   document.querySelector<HTMLButtonElement>(id)!.addEventListener('click', async () => {
     statusLine.textContent = 'Exporting…';
     try {
+      await ensureFilmLut(); // never export without the chosen film
       const blob = await renderer.exportBlob(editState, mime, quality, exportPanel.getSettings());
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');

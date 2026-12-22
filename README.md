@@ -22,8 +22,8 @@ Two stages, strictly separated:
    changes never re-decode or touch pixels in JS.
 
 Pipeline order inside the shader: white balance → exposure →
-highlights/shadows → sRGB OETF → tone-curve LUTs → color mixer →
-saturation → color grading → output.
+highlights/shadows → sRGB OETF (or film simulation LUT) → tone-curve LUTs →
+color mixer → saturation → color grading → output.
 
 ## Files
 
@@ -36,15 +36,17 @@ saturation → color grading → output.
 | `src/controls.ts`       | slider/toggle DOM factories                       |
 | `src/colorMixer.ts`     | color mixer panel (band × tone zone HSL)          |
 | `src/colorGrade.ts`     | color grading panel (3-way wheels + luminance)    |
+| `src/film.ts`           | film list, LUT loading, film panel                |
 | `src/config.ts`         | tuning knobs for the color grading engine         |
 | `src/preset.ts`         | preset model + localStorage store                 |
 | `src/presetPanel.ts`    | presets panel (save by name, icon grid, apply)    |
 | `src/curve.ts`          | RGB/channel curve editor → monotone-cubic LUTs    |
 | `src/curveLut.ts`       | Pure tone-curve interpolation and LUT generation |
-| `src/crop.ts`           | interactive crop overlay (arrange, resize, lock)  |
+| `src/crop.ts`           | crop overlay (arrange, resize, lock), rotate, flip |
 | `src/exportPanel.ts`    | Instagram-style export framing + border settings  |
 | `src/folderPanel.ts`    | folder browser (File System Access API)           |
 | `src/state.ts`          | the flat `EditState` object                       |
+| `public/film-luts/`     | film LUTs, their license and how they were baked  |
 
 ## Run
 
@@ -63,6 +65,12 @@ npm run preview  # serve the production build
 
 - **Develop sliders** — exposure, highlights, shadows, temperature, tint and
   saturation, all applied live at 60 fps with no re-decode.
+- **Film simulation** — 18 film stocks (Portra, Ektar, Gold, Kodachrome,
+  Velvia, Vision3…) with a strength slider. The looks are LUTs baked from
+  [spektrafilm](https://github.com/andreavolpato/spektrafilm) by Andrea
+  Volpato, a spectral model built from film datasheets. They cover color and
+  tone, not grain or halation. The files in `public/film-luts` are licensed
+  CC BY-SA 4.0; keep the license and credit when you share them.
 - **Color mixer** — targeted hue/saturation/luminance adjustments across
   eight hue bands (red, orange, yellow, green, aqua, blue, purple, magenta),
   each split into darks / mids / lights.
@@ -81,7 +89,7 @@ npm run preview  # serve the production build
   Access API) and click through every DNG in a shoot without re-opening a
   file picker each time.
 - **Presets** — *Save preset* snapshots the current develop settings
-  (sliders + color mixer + color grading) under a name, shown as an icon with
+  (sliders, film, color mixer, color grading, tone curves) under a name, shown as an icon with
   the name's first three letters on a random color. Presets persist in
   `localStorage`; click one to apply, hover to delete.
 - **Export** — render the (possibly cropped) photo at full resolution to
@@ -96,7 +104,8 @@ npm run preview  # serve the production build
 ## Use
 
 Drop a `.dng` onto the window, use *Open RAW…*, or *Open folder…* to browse
-a shoot. Adjust the develop sliders, color mixer, color grading and tone
-curve from the Edit tab; frame and apply a crop from the Crop tab; save/apply
+a shoot. Adjust the develop sliders, film simulation, color mixer, color
+grading and tone curve from the Edit tab; straighten, flip and crop from the
+Crop tab; save/apply
 snapshots from the Presets tab; and pick a format, border and destination
 file type from the Export tab.

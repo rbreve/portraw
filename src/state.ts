@@ -150,6 +150,8 @@ export interface CropRect {
 }
 
 // --- edit state ----------------------------------------------------------------
+export const DEFAULT_FILM_STRENGTH = 100;
+
 export interface EditState {
   exposureEv: number; //  -5..+5  EV stops
   highlights: number; // -100..100
@@ -157,6 +159,9 @@ export interface EditState {
   temperature: number; // -100..100  (+ warmer)
   tint: number; //       -100..100  (+ magenta)
   saturation: number; // -100..100  (0 = unchanged)
+  // Film simulation id (see film.ts), or null for none.
+  film: string | null;
+  filmStrength: number; // 0..100
   colorMix: ColorMixState;
   colorGrade: ColorGradeState;
   toneCurves: ToneCurveState;
@@ -182,6 +187,8 @@ export function createDefaultEditState(): EditState {
     temperature: 0,
     tint: 0,
     saturation: 0,
+    film: null,
+    filmStrength: DEFAULT_FILM_STRENGTH,
     colorMix: createDefaultColorMixState(),
     colorGrade: createDefaultColorGradeState(),
     toneCurves: createDefaultToneCurveState(),
@@ -208,6 +215,8 @@ export function resetDevelopSettings(state: EditState): void {
   state.temperature = 0;
   state.tint = 0;
   state.saturation = 0;
+  state.film = null;
+  state.filmStrength = DEFAULT_FILM_STRENGTH;
   for (const band of COLOR_BANDS) {
     for (const zone of TONE_ZONES) {
       Object.assign(state.colorMix[band][zone], { hue: 0, saturation: 0, luminance: 0 });
@@ -255,6 +264,8 @@ export function capturePresetSettings(state: EditState): PresetSettings {
     temperature: state.temperature,
     tint: state.tint,
     saturation: state.saturation,
+    film: state.film,
+    filmStrength: state.filmStrength,
     colorMix: cloneColorMixState(state.colorMix),
     colorGrade: cloneColorGradeState(state.colorGrade),
     toneCurves: cloneToneCurveState(state.toneCurves),
@@ -273,6 +284,9 @@ export function applyPresetSettings(state: EditState, settings: PresetSettings):
   state.temperature = settings.temperature;
   state.tint = settings.tint;
   state.saturation = settings.saturation;
+  // Settings saved before film simulation existed have neither field.
+  state.film = settings.film ?? null;
+  state.filmStrength = settings.filmStrength ?? DEFAULT_FILM_STRENGTH;
   for (const band of COLOR_BANDS) {
     for (const zone of TONE_ZONES) {
       Object.assign(state.colorMix[band][zone], settings.colorMix[band][zone]);

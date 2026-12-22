@@ -742,6 +742,38 @@ input[type='range']:not(.slider-input) {
   accent-color: var(--accent);
 }
 
+/* --- film simulation ------------------------------------------------------- */
+
+.film-select {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  background: #1c1c20;
+  color: var(--text);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.film-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#film-panel .slider-row.hidden {
+  display: none;
+}
+
+.film-credit {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.film-credit a {
+  color: inherit;
+}
+
 /* --- toggles --------------------------------------------------------------- */
 
 .toggle-row {

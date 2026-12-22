@@ -8,6 +8,7 @@ import * as twgl from 'twgl.js';
 import fragmentSource from './shader.frag?raw';
 import { colorGradeTuning } from './config';
 import { createIdentityCurveLuts, CURVE_LUT_SIZE, type CurveLutSet } from './curveLut';
+import { FILM_LUT_SIZE } from './film';
 import {
   COLOR_BANDS,
   CURVE_CHANNELS,
@@ -82,6 +83,9 @@ export class GlRenderer {
   private readonly quad: twgl.BufferInfo;
   private readonly imageTexture: WebGLTexture;
   private readonly curveLutTexture: WebGLTexture;
+  private readonly filmLutTexture: WebGLTexture;
+  // Which film the LUT texture holds; draw() skips the film step until it matches the state.
+  private loadedFilm: string | null = null;
   private imageWidth = 0;
   private imageHeight = 0;
   // While the crop tool is arranging a new rectangle, render() shows the full
@@ -102,6 +106,8 @@ export class GlRenderer {
     this.imageTexture = gl.createTexture();
     this.curveLutTexture = gl.createTexture();
     this.setCurveLuts(createIdentityCurveLuts());
+    this.filmLutTexture = gl.createTexture();
+    this.uploadFilmLut(1, new Float32Array(4)); // placeholder: the sampler must always be valid
   }
 
   get hasImage(): boolean {
@@ -157,6 +163,23 @@ export class GlRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  /** Upload a film's LUT (RGBA floats, red index fastest). */
+  setFilmLut(film: string, rgba: Float32Array): void {
+    this.uploadFilmLut(FILM_LUT_SIZE, rgba);
+    this.loadedFilm = film;
+  }
+
+  private uploadFilmLut(size: number, rgba: Float32Array): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_3D, this.filmLutTexture);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, size, size, size, 0, gl.RGBA, gl.FLOAT, rgba);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
   }
 
   /** Push uniforms and draw the quad, letterboxed to the (possibly cropped) image aspect. */
@@ -293,6 +316,8 @@ export class GlRenderer {
     twgl.setUniforms(this.programInfo, {
       u_image: this.imageTexture,
       u_curveLut: this.curveLutTexture,
+      u_filmLut: this.filmLutTexture,
+      u_filmAmount: state.film && state.film === this.loadedFilm ? state.filmStrength / 100 : 0,
       u_cropOrigin: crop ? [crop.x, crop.y] : [0, 0],
       u_cropScale: crop ? [crop.width, crop.height] : [1, 1],
       u_flipH: state.flipHorizontal,
