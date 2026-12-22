@@ -75,7 +75,8 @@ npm run preview  # serve the production build
   a four-row LUT texture.
 - **Crop** — a draggable, resizable overlay over the full image, freeform or
   locked to the source's aspect ratio; the crop is normalized so it survives
-  export at full resolution.
+  export at full resolution. A rotate slider (±45°) straightens the photo and
+  zooms in just enough to leave no empty corners; double-click it to reset.
 - **Folder browser** — pick a folder (Chrome/Edge only, via the File System
   Access API) and click through every DNG in a shoot without re-opening a
   file picker each time.

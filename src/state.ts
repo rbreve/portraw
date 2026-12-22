@@ -165,6 +165,9 @@ export interface EditState {
   // Mirror the image horizontally/vertically — per-photo geometry, like crop.
   flipHorizontal: boolean;
   flipVertical: boolean;
+  // Straighten angle in degrees, clockwise in the unflipped image. Flips are
+  // applied after it, so mirroring a straightened photo keeps it straight.
+  rotation: number;
   // Debug toggles
   bypassCurve: boolean;
   showLinear: boolean;
@@ -185,6 +188,7 @@ export function createDefaultEditState(): EditState {
     crop: null,
     flipHorizontal: false,
     flipVertical: false,
+    rotation: 0,
     bypassCurve: false,
     showLinear: false,
     showClipping: false,
@@ -221,18 +225,25 @@ export function resetEditState(state: EditState): void {
   state.crop = null;
   state.flipHorizontal = false;
   state.flipVertical = false;
+  state.rotation = 0;
   state.bypassCurve = false;
   state.showLinear = false;
   state.showClipping = false;
 }
 
 // --- presets -------------------------------------------------------------------
-// A preset stores the develop settings only; crop/flip are per-photo geometry
+// A preset stores the develop settings only; crop/flip/rotation are per-photo geometry
 // and debug toggles are session state, so all are deliberately excluded —
 // applying a preset never reframes the image or flips a debug switch.
 export type PresetSettings = Omit<
   EditState,
-  'bypassCurve' | 'showLinear' | 'showClipping' | 'crop' | 'flipHorizontal' | 'flipVertical'
+  | 'bypassCurve'
+  | 'showLinear'
+  | 'showClipping'
+  | 'crop'
+  | 'flipHorizontal'
+  | 'flipVertical'
+  | 'rotation'
 >;
 
 /** Snapshot the develop settings of a live state into a standalone preset. */
@@ -278,18 +289,19 @@ export function applyPresetSettings(state: EditState, settings: PresetSettings):
 
 // --- per-photo sidecar edits -----------------------------------------------------
 // Everything a sidecar file persists for one photo: develop settings plus the
-// crop/flip geometry (per-photo, unlike a preset). Debug toggles are session-only
+// crop/flip/rotation geometry (per-photo, unlike a preset). Debug toggles are session-only
 // view aids, not photo edits, so they're excluded — same exclusion list as
-// PresetSettings, minus crop/flip which sidecars DO carry.
+// PresetSettings, minus crop/flip/rotation which sidecars DO carry.
 export type SidecarSettings = Omit<EditState, 'bypassCurve' | 'showLinear' | 'showClipping'>;
 
-/** Snapshot a live state's edits (develop settings + crop/flip) for writing to a sidecar file. */
+/** Snapshot a live state's edits (develop settings + crop/flip/rotation) for writing to a sidecar file. */
 export function captureSidecarSettings(state: EditState): SidecarSettings {
   return {
     ...capturePresetSettings(state),
     crop: state.crop ? { ...state.crop } : null,
     flipHorizontal: state.flipHorizontal,
     flipVertical: state.flipVertical,
+    rotation: state.rotation,
   };
 }
 
@@ -299,6 +311,7 @@ export function applySidecarSettings(state: EditState, settings: SidecarSettings
   state.crop = settings.crop ? { ...settings.crop } : null;
   state.flipHorizontal = settings.flipHorizontal;
   state.flipVertical = settings.flipVertical;
+  state.rotation = settings.rotation ?? 0; // absent in settings copied before rotation existed
   return state;
 }
 

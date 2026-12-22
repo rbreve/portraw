@@ -25,13 +25,26 @@ uniform vec2 u_cropOrigin; // top-left of the crop rect, in uv space
 uniform vec2 u_cropScale;  // crop rect size, in uv space
 uniform bool u_flipH;      // mirror the framed (post-crop) image horizontally
 uniform bool u_flipV;      // mirror the framed (post-crop) image vertically
+uniform float u_rotation;  // straighten angle in radians, clockwise
+uniform vec2 u_imageSize;  // source size in pixels
 out vec2 v_uv;
 void main() {
   // Decoded rows arrive top-first; GL's v axis points up, so flip v here.
   vec2 uv = vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
   if (u_flipH) uv.x = 1.0 - uv.x;
   if (u_flipV) uv.y = 1.0 - uv.y;
-  v_uv = u_cropOrigin + uv * u_cropScale;
+  uv = u_cropOrigin + uv * u_cropScale;
+  if (u_rotation != 0.0) {
+    // Rotate about the image center, in pixels so nothing skews. The frame
+    // keeps the photo's size, so zoom in just enough to leave no empty corners.
+    float c = cos(u_rotation);
+    float s = sin(u_rotation);
+    float aspect = max(u_imageSize.x / u_imageSize.y, u_imageSize.y / u_imageSize.x);
+    float zoom = c + abs(s) * aspect;
+    vec2 p = (uv - 0.5) * u_imageSize / zoom;
+    uv = vec2(c * p.x + s * p.y, c * p.y - s * p.x) / u_imageSize + 0.5;
+  }
+  v_uv = uv;
   gl_Position = vec4(position, 0.0, 1.0);
 }`;
 
@@ -284,6 +297,8 @@ export class GlRenderer {
       u_cropScale: crop ? [crop.width, crop.height] : [1, 1],
       u_flipH: state.flipHorizontal,
       u_flipV: state.flipVertical,
+      u_rotation: (state.rotation * Math.PI) / 180,
+      u_imageSize: [this.imageWidth, this.imageHeight],
       u_exposureEv: state.exposureEv,
       u_highlights: state.highlights / 100,
       u_shadows: state.shadows / 100,

@@ -151,7 +151,7 @@ function resetControlsForNewFile(): void {
   cropOverlay.finishArranging(); // commit (harmlessly overwritten below) rather than leave arranging mid-drag
   resetEditState(editState); // also clears debug toggles, which cached edits have no opinion on
   if (pendingCachedEdits) applySidecarSettings(editState, pendingCachedEdits);
-  cropOverlay.syncFlipButtons();
+  cropOverlay.syncFromState();
   for (const [key, slider] of developSliders) slider.setValue(editState[key]);
   colorMixerPanel.syncFromState();
   colorGradePanel.syncFromState();
@@ -280,6 +280,9 @@ document.querySelector('#sliders')!.append(
 // Arranging always shows the full image (see setCropPreviewActive) so the
 // overlay's coordinate space matches what's on screen regardless of any
 // already-applied crop.
+// A single flip reverses which way a rotation looks on screen (two cancel out).
+const mirrorSign = () => (editState.flipHorizontal !== editState.flipVertical ? -1 : 1);
+
 const cropOverlay = new CropOverlay(viewport, {
   getCrop: () => editState.crop,
   onApply: (crop) => {
@@ -302,6 +305,11 @@ const cropOverlay = new CropOverlay(viewport, {
     else editState.flipVertical = !editState.flipVertical;
     render();
     refreshExportPreview();
+  },
+  getRotation: () => editState.rotation * mirrorSign(),
+  onRotate: (degrees) => {
+    editState.rotation = degrees * mirrorSign();
+    render();
   },
 });
 document.querySelector('#crop-panel')!.append(cropOverlay.element);
@@ -383,7 +391,7 @@ document.querySelector<HTMLButtonElement>('#reset-edits')!.addEventListener('cli
 document.querySelector<HTMLButtonElement>('#reset-edits-rail')!.addEventListener('click', resetEdits);
 
 // --- copy settings ---------------------------------------------------------------
-// Puts the current photo's develop settings + crop/flip on the OS clipboard as
+// Puts the current photo's develop settings + crop/flip/rotation on the OS clipboard as
 // JSON, e.g. to paste into a text file or share — same shape as a sidecar.
 
 document.querySelector<HTMLButtonElement>('#copy-settings')!.addEventListener('click', () => {
@@ -409,7 +417,7 @@ document.querySelector<HTMLButtonElement>('#paste-settings')!.addEventListener('
       const settings = JSON.parse(text) as SidecarSettings;
       cropOverlay.finishArranging();
       applySidecarSettings(editState, settings);
-      cropOverlay.syncFlipButtons();
+      cropOverlay.syncFromState();
       for (const [key, slider] of developSliders) slider.setValue(editState[key]);
       colorMixerPanel.syncFromState();
       colorGradePanel.syncFromState();

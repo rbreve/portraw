@@ -9,6 +9,7 @@
 // normalized width is a fraction of image width, a normalized height a
 // fraction of image height, so equal fractions always yield the same pixel
 // aspect ratio as the source image.
+import { makeBoundSlider, type SliderHandle } from './controls';
 import type { CropRect } from './state';
 
 export type CropMode = 'freeform' | 'locked';
@@ -16,6 +17,7 @@ type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type DragMode = 'move' | Corner;
 
 const MIN_SIZE = 0.05;
+const MAX_ROTATION = 45; // degrees either way
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
 
 // Mirror-axis icons: a center line with arrows pointing outward along the
@@ -36,6 +38,10 @@ export interface CropOverlayCallbacks {
   getFlip: () => { horizontal: boolean; vertical: boolean };
   /** Toggle mirroring the image along the given axis. */
   onToggleFlip: (axis: 'horizontal' | 'vertical') => void;
+  /** The straighten angle as seen on screen, in degrees (+ = clockwise). */
+  getRotation: () => number;
+  /** Straighten the image to the given on-screen angle. */
+  onRotate: (degrees: number) => void;
 }
 
 export class CropOverlay {
@@ -52,6 +58,8 @@ export class CropOverlay {
   private readonly primaryButton: HTMLButtonElement;
   private readonly flipHButton: HTMLButtonElement;
   private readonly flipVButton: HTMLButtonElement;
+  private readonly rotationSlider: SliderHandle;
+  private readonly rotationInput: HTMLInputElement;
   private readonly hint: HTMLElement;
   private readonly modeButtons = new Map<CropMode, HTMLButtonElement>();
 
@@ -144,6 +152,30 @@ export class CropOverlay {
 
     flipRow.append(this.flipHButton, this.flipVButton);
 
+    // makeBoundSlider fires onInput once while it is being built; ignore that
+    // call so it can't overwrite the restored angle. Building it with 0 keeps
+    // double-click resetting to level.
+    let sliderReady = false;
+    this.rotationSlider = makeBoundSlider({
+      label: 'Rotate',
+      min: -MAX_ROTATION,
+      max: MAX_ROTATION,
+      step: 0.1,
+      value: 0,
+      onInput: (degrees) => {
+        if (sliderReady) this.callbacks.onRotate(degrees);
+      },
+    });
+    sliderReady = true;
+    this.rotationInput = this.rotationSlider.element.querySelector('input')!;
+    this.rotationInput.disabled = true;
+    // Show the alignment grid only while the slider is held.
+    const showGrid = (visible: boolean) => this.overlayEl.classList.toggle('rotating', visible);
+    this.rotationInput.addEventListener('pointerdown', () => showGrid(true));
+    for (const type of ['pointerup', 'pointercancel', 'blur']) {
+      this.rotationInput.addEventListener(type, () => showGrid(false));
+    }
+
     const actionsRow = document.createElement('div');
     actionsRow.className = 'crop-actions';
 
@@ -163,10 +195,10 @@ export class CropOverlay {
 
     this.element = document.createElement('div');
     this.element.className = 'crop-panel';
-    this.element.append(modeRow, flipRow, actionsRow, this.hint);
+    this.element.append(modeRow, this.rotationSlider.element, flipRow, actionsRow, this.hint);
 
     this.updateModeButtons();
-    this.updateFlipButtons();
+    this.syncFromState();
     this.updateHint();
   }
 
@@ -177,12 +209,14 @@ export class CropOverlay {
     this.primaryButton.disabled = false;
     this.flipHButton.disabled = false;
     this.flipVButton.disabled = false;
+    this.rotationInput.disabled = false;
     this.refreshLayout();
   }
 
-  /** Re-sync the flip button highlight with live state, e.g. after a new photo resets it. */
-  syncFlipButtons(): void {
+  /** Re-sync the flip buttons and rotate slider with live state, e.g. after a new photo resets them. */
+  syncFromState(): void {
     this.updateFlipButtons();
+    this.rotationSlider.setValue(this.callbacks.getRotation());
   }
 
   /** Enter arranging mode, e.g. when the Crop tab is selected — a no-op if already arranging or no image is loaded. */
@@ -261,7 +295,7 @@ export class CropOverlay {
 
   private toggleFlip(axis: 'horizontal' | 'vertical'): void {
     this.callbacks.onToggleFlip(axis);
-    this.updateFlipButtons();
+    this.syncFromState(); // mirroring also reverses the on-screen angle
   }
 
   private updateFlipButtons(): void {
@@ -317,8 +351,9 @@ export class CropOverlay {
 
   private onKeyDown(e: KeyboardEvent): void {
     if (!this.arranging) return;
-    const activeTag = document.activeElement?.tagName;
-    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+    const active = document.activeElement;
+    // The rotate slider keeps focus after a drag, but Enter/Esc mean nothing to it.
+    if (active !== this.rotationInput && (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA')) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       this.commit();
