@@ -132,8 +132,9 @@ vec3 linearToSrgb(vec3 c) {
 
 // ----------------------------------------------------------------------------
 // Negative Highlights: a monotonic shoulder over the brightest RGB channel.
-// The rational curve is identity at the knee, approaches display white for
-// arbitrarily bright input, and has a strictly positive derivative. Scaling
+// The rational curve is identity at the knee and has a strictly positive
+// derivative. At full strength it approaches display white for arbitrarily
+// bright input. Scaling
 // every channel by the same ratio preserves hue and keeps full recovery from
 // clipping individual channels independently.
 // ----------------------------------------------------------------------------
@@ -143,9 +144,13 @@ vec3 recoverHighlights(vec3 c, float amount) {
 
     float range = 1.0 - HIGHLIGHT_RECOVERY_KNEE;
     float excess = peak - HIGHLIGHT_RECOVERY_KNEE;
-    float recoveredPeak = HIGHLIGHT_RECOVERY_KNEE
-                        + range * excess / (range + excess);
-    float targetPeak = mix(peak, recoveredPeak, amount);
+    // The slider bends the curve itself. Do NOT mix() the input with a fully
+    // recovered value: the unbounded input keeps the blend above 1.0, so blown
+    // pixels stay white until the slider is almost at its end. The ease-out
+    // brings typical sensor headroom (~1.9) below white by about -30.
+    float strength = 1.0 - (1.0 - amount) * (1.0 - amount);
+    float targetPeak = HIGHLIGHT_RECOVERY_KNEE
+                     + range * excess / (range + strength * excess);
     return c * (targetPeak / peak);
 }
 
