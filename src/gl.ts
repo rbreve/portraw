@@ -8,6 +8,7 @@ import * as twgl from 'twgl.js';
 import fragmentSource from './shader.frag?raw';
 import { colorGradeTuning } from './config';
 import { createIdentityCurveLuts, CURVE_LUT_SIZE, type CurveLutSet } from './curveLut';
+import { FILM_LUT_SIZE } from './film';
 import {
   COLOR_BANDS,
   CURVE_CHANNELS,
@@ -25,13 +26,26 @@ uniform vec2 u_cropOrigin; // top-left of the crop rect, in uv space
 uniform vec2 u_cropScale;  // crop rect size, in uv space
 uniform bool u_flipH;      // mirror the framed (post-crop) image horizontally
 uniform bool u_flipV;      // mirror the framed (post-crop) image vertically
+uniform float u_rotation;  // straighten angle in radians, clockwise
+uniform vec2 u_imageSize;  // source size in pixels
 out vec2 v_uv;
 void main() {
   // Decoded rows arrive top-first; GL's v axis points up, so flip v here.
   vec2 uv = vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
   if (u_flipH) uv.x = 1.0 - uv.x;
   if (u_flipV) uv.y = 1.0 - uv.y;
-  v_uv = u_cropOrigin + uv * u_cropScale;
+  uv = u_cropOrigin + uv * u_cropScale;
+  if (u_rotation != 0.0) {
+    // Rotate about the image center, in pixels so nothing skews. The frame
+    // keeps the photo's size, so zoom in just enough to leave no empty corners.
+    float c = cos(u_rotation);
+    float s = sin(u_rotation);
+    float aspect = max(u_imageSize.x / u_imageSize.y, u_imageSize.y / u_imageSize.x);
+    float zoom = c + abs(s) * aspect;
+    vec2 p = (uv - 0.5) * u_imageSize / zoom;
+    uv = vec2(c * p.x + s * p.y, c * p.y - s * p.x) / u_imageSize + 0.5;
+  }
+  v_uv = uv;
   gl_Position = vec4(position, 0.0, 1.0);
 }`;
 
@@ -69,6 +83,9 @@ export class GlRenderer {
   private readonly quad: twgl.BufferInfo;
   private readonly imageTexture: WebGLTexture;
   private readonly curveLutTexture: WebGLTexture;
+  private readonly filmLutTexture: WebGLTexture;
+  // Which film the LUT texture holds; draw() skips the film step until it matches the state.
+  private loadedFilm: string | null = null;
   private imageWidth = 0;
   private imageHeight = 0;
   // While the crop tool is arranging a new rectangle, render() shows the full
@@ -89,6 +106,8 @@ export class GlRenderer {
     this.imageTexture = gl.createTexture();
     this.curveLutTexture = gl.createTexture();
     this.setCurveLuts(createIdentityCurveLuts());
+    this.filmLutTexture = gl.createTexture();
+    this.uploadFilmLut(1, new Float32Array(4)); // placeholder: the sampler must always be valid
   }
 
   get hasImage(): boolean {
@@ -144,6 +163,23 @@ export class GlRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  /** Upload a film's LUT (RGBA floats, red index fastest). */
+  setFilmLut(film: string, rgba: Float32Array): void {
+    this.uploadFilmLut(FILM_LUT_SIZE, rgba);
+    this.loadedFilm = film;
+  }
+
+  private uploadFilmLut(size: number, rgba: Float32Array): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_3D, this.filmLutTexture);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, size, size, size, 0, gl.RGBA, gl.FLOAT, rgba);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
   }
 
   /** Push uniforms and draw the quad, letterboxed to the (possibly cropped) image aspect. */
@@ -280,10 +316,14 @@ export class GlRenderer {
     twgl.setUniforms(this.programInfo, {
       u_image: this.imageTexture,
       u_curveLut: this.curveLutTexture,
+      u_filmLut: this.filmLutTexture,
+      u_filmAmount: state.film && state.film === this.loadedFilm ? state.filmStrength / 100 : 0,
       u_cropOrigin: crop ? [crop.x, crop.y] : [0, 0],
       u_cropScale: crop ? [crop.width, crop.height] : [1, 1],
       u_flipH: state.flipHorizontal,
       u_flipV: state.flipVertical,
+      u_rotation: (state.rotation * Math.PI) / 180,
+      u_imageSize: [this.imageWidth, this.imageHeight],
       u_exposureEv: state.exposureEv,
       u_highlights: state.highlights / 100,
       u_shadows: state.shadows / 100,

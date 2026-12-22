@@ -742,6 +742,38 @@ input[type='range']:not(.slider-input) {
   accent-color: var(--accent);
 }
 
+/* --- film simulation ------------------------------------------------------- */
+
+.film-select {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  background: #1c1c20;
+  color: var(--text);
+  border: 1px solid var(--panel-edge);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.film-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+#film-panel .slider-row.hidden {
+  display: none;
+}
+
+.film-credit {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.film-credit a {
+  color: inherit;
+}
+
 /* --- toggles --------------------------------------------------------------- */
 
 .toggle-row {
@@ -1219,6 +1251,14 @@ input[type='range']:not(.slider-input) {
   border: 1.5px solid #fff;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
   cursor: move;
+}
+
+/* Alignment grid, shown while the rotate slider is held. */
+.crop-overlay.rotating .crop-rect {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.45) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.45) 1px, transparent 1px);
+  background-size: 12.5% 12.5%;
 }
 
 .crop-handle {

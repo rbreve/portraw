@@ -11,6 +11,7 @@ import { ColorGradePanel } from './colorGrade';
 import { ColorMixerPanel } from './colorMixer';
 import { CropOverlay } from './crop';
 import { ExportPanel } from './exportPanel';
+import { FilmPanel, loadFilmLut } from './film';
 import { FolderPanel } from './folderPanel';
 import { PresetPanel } from './presetPanel';
 import { PresetStore } from './preset';
@@ -151,8 +152,9 @@ function resetControlsForNewFile(): void {
   cropOverlay.finishArranging(); // commit (harmlessly overwritten below) rather than leave arranging mid-drag
   resetEditState(editState); // also clears debug toggles, which cached edits have no opinion on
   if (pendingCachedEdits) applySidecarSettings(editState, pendingCachedEdits);
-  cropOverlay.syncFlipButtons();
+  cropOverlay.syncFromState();
   for (const [key, slider] of developSliders) slider.setValue(editState[key]);
+  syncFilm();
   colorMixerPanel.syncFromState();
   colorGradePanel.syncFromState();
   if (pendingCachedEdits) curveEditor.setToneCurves(editState.toneCurves);
@@ -276,10 +278,47 @@ document.querySelector('#sliders')!.append(
   }),
 );
 
+// --- film simulation -------------------------------------------------------------
+// LUTs load on demand. The renderer ignores the film until its LUT is uploaded.
+
+/** Load the current film's LUT into the renderer. Rejects if it can't be loaded. */
+async function ensureFilmLut(): Promise<void> {
+  const film = editState.film;
+  if (!film) return;
+  const lut = await loadFilmLut(film);
+  if (editState.film === film) renderer.setFilmLut(film, lut); // else: switched away while loading
+}
+
+function updateFilm(): void {
+  render(); // show "None" (or the unfiltered photo) right away
+  ensureFilmLut().then(
+    () => {
+      render();
+      if (activeTab === 'export') refreshExportPreview();
+    },
+    (error) => {
+      statusLine.textContent = `Film failed: ${error instanceof Error ? error.message : error}`;
+    },
+  );
+}
+
+const filmPanel = new FilmPanel(editState, { onFilmChange: updateFilm, onStrengthChange: render });
+document.querySelector('#film-panel')!.append(filmPanel.element);
+if (editState.film) updateFilm(); // restored from the last session
+
+/** Push a film set by a preset, paste, reset or cached edits into the panel and renderer. */
+function syncFilm(): void {
+  filmPanel.syncFromState();
+  updateFilm();
+}
+
 // --- crop ----------------------------------------------------------------------
 // Arranging always shows the full image (see setCropPreviewActive) so the
 // overlay's coordinate space matches what's on screen regardless of any
 // already-applied crop.
+// A single flip reverses which way a rotation looks on screen (two cancel out).
+const mirrorSign = () => (editState.flipHorizontal !== editState.flipVertical ? -1 : 1);
+
 const cropOverlay = new CropOverlay(viewport, {
   getCrop: () => editState.crop,
   onApply: (crop) => {
@@ -303,6 +342,11 @@ const cropOverlay = new CropOverlay(viewport, {
     render();
     refreshExportPreview();
   },
+  getRotation: () => editState.rotation * mirrorSign(),
+  onRotate: (degrees) => {
+    editState.rotation = degrees * mirrorSign();
+    render();
+  },
 });
 document.querySelector('#crop-panel')!.append(cropOverlay.element);
 
@@ -324,7 +368,8 @@ const presetPanel = new PresetPanel(new PresetStore(), {
   onApply: (preset) => {
     applyPresetSettings(editState, preset.settings);
     for (const [key, slider] of developSliders) slider.setValue(editState[key]);
-    colorMixerPanel.syncFromState();
+    syncFilm();
+  colorMixerPanel.syncFromState();
     colorGradePanel.syncFromState();
     curveEditor.setToneCurves(editState.toneCurves);
     render();
@@ -366,13 +411,14 @@ document.querySelector('#debug-panel')!.append(
 );
 
 // --- reset edits ---------------------------------------------------------------
-// Clears develop sliders, color mixer, color grading, and all tone curves back to
+// Clears develop sliders, film simulation, color mixer, color grading, and all tone curves back to
 // defaults — mirrors what applying a preset would touch, so crop and debug
 // toggles (outside that set) are left alone.
 
 function resetEdits(): void {
   resetDevelopSettings(editState);
   for (const [key, slider] of developSliders) slider.setValue(editState[key]);
+  syncFilm();
   colorMixerPanel.syncFromState();
   colorGradePanel.syncFromState();
   curveEditor.setToneCurves(editState.toneCurves);
@@ -383,7 +429,7 @@ document.querySelector<HTMLButtonElement>('#reset-edits')!.addEventListener('cli
 document.querySelector<HTMLButtonElement>('#reset-edits-rail')!.addEventListener('click', resetEdits);
 
 // --- copy settings ---------------------------------------------------------------
-// Puts the current photo's develop settings + crop/flip on the OS clipboard as
+// Puts the current photo's develop settings + crop/flip/rotation on the OS clipboard as
 // JSON, e.g. to paste into a text file or share — same shape as a sidecar.
 
 document.querySelector<HTMLButtonElement>('#copy-settings')!.addEventListener('click', () => {
@@ -409,9 +455,10 @@ document.querySelector<HTMLButtonElement>('#paste-settings')!.addEventListener('
       const settings = JSON.parse(text) as SidecarSettings;
       cropOverlay.finishArranging();
       applySidecarSettings(editState, settings);
-      cropOverlay.syncFlipButtons();
+      cropOverlay.syncFromState();
       for (const [key, slider] of developSliders) slider.setValue(editState[key]);
-      colorMixerPanel.syncFromState();
+      syncFilm();
+  colorMixerPanel.syncFromState();
       colorGradePanel.syncFromState();
       curveEditor.setToneCurves(editState.toneCurves);
       render();
@@ -439,6 +486,7 @@ for (const { id, mime, quality, ext } of exportButtons) {
   document.querySelector<HTMLButtonElement>(id)!.addEventListener('click', async () => {
     statusLine.textContent = 'Exporting…';
     try {
+      await ensureFilmLut(); // never export without the chosen film
       const blob = await renderer.exportBlob(editState, mime, quality, exportPanel.getSettings());
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
